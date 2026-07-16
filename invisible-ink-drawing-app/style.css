@@ -1,3 +1,13 @@
+:root {
+  --ink: #0b0b0d;
+  --paper: #fdfdfb;
+  --panel: #17151c;
+  --panel-edge: #2a2733;
+  --accent: #8a2be2;
+  --accent-soft: #c8a6f5;
+  --label: #a9a3b5;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -8,11 +18,11 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #111;
   overscroll-behavior: none;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  background: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -23,11 +33,40 @@ html, body {
   height: 100dvh;
 }
 
+#topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: max(10px, env(safe-area-inset-top)) 18px 10px;
+  background: var(--ink);
+}
+
+#title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f2eefb;
+  letter-spacing: 0.02em;
+}
+
+#modeLabel {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--label);
+  transition: color 0.2s ease;
+}
+
+#modeLabel.active {
+  color: var(--accent-soft);
+}
+
 #canvasWrap {
   flex: 1 1 auto;
   position: relative;
   min-height: 0;
-  background: #fff;
+  background: var(--paper);
 }
 
 #drawCanvas {
@@ -40,38 +79,34 @@ html, body {
 #toolbar {
   flex: 0 0 auto;
   display: flex;
-  gap: 12px;
-  padding: max(12px, env(safe-area-inset-bottom)) 16px 12px;
-  padding-top: 12px;
-  background: #111;
+  gap: 10px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  background: var(--ink);
 }
 
 #toolbar button {
   flex: 1 1 0;
   padding: 16px 12px;
-  font-size: 18px;
-  font-weight: 600;
-  border: none;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   border-radius: 14px;
-  color: #fff;
-  background: #333;
-  transition: background 0.15s ease, transform 0.1s ease;
+  color: #f2eefb;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 #toolbar button:active {
   transform: scale(0.96);
 }
 
-#eraseBtn {
-  background: #444;
-}
-
-#modeBtn {
-  background: #111;
-  border: 2px solid #8a2be2;
+#toolbar button:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 2px;
 }
 
 #modeBtn.active {
-  background: #8a2be2;
-  border-color: #8a2be2;
+  background: var(--accent);
+  border-color: var(--accent);
 }

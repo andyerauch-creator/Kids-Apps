@@ -4,6 +4,7 @@
   var wrap = document.getElementById('canvasWrap');
   var modeBtn = document.getElementById('modeBtn');
   var eraseBtn = document.getElementById('eraseBtn');
+  var modeLabel = document.getElementById('modeLabel');
 
   var BLACK_WIDTH = 22;
   var PURPLE_WIDTH = 48;
@@ -46,7 +47,7 @@
     var w = canvas.width, h = canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#fdfdfb';
     ctx.fillRect(0, 0, w, h);
 
     if (mode === 'black') {
@@ -138,6 +139,8 @@
     mode = mode === 'black' ? 'purple' : 'black';
     modeBtn.textContent = mode === 'black' ? 'Invisible Ink' : 'Back to Drawing';
     modeBtn.classList.toggle('active', mode === 'purple');
+    modeLabel.textContent = mode === 'black' ? 'Black Pen' : 'Invisible Ink';
+    modeLabel.classList.toggle('active', mode === 'purple');
     render();
   });
 
@@ -150,6 +153,9 @@
 
   window.addEventListener('resize', sizeCanvases);
   window.addEventListener('orientationchange', sizeCanvases);
+
+  document.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
 
   sizeCanvases();
 })();
