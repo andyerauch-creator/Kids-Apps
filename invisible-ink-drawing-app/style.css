@@ -1,0 +1,77 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #111;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+#canvasWrap {
+  flex: 1 1 auto;
+  position: relative;
+  min-height: 0;
+  background: #fff;
+}
+
+#drawCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-bottom)) 16px 12px;
+  padding-top: 12px;
+  background: #111;
+}
+
+#toolbar button {
+  flex: 1 1 0;
+  padding: 16px 12px;
+  font-size: 18px;
+  font-weight: 600;
+  border: none;
+  border-radius: 14px;
+  color: #fff;
+  background: #333;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+#toolbar button:active {
+  transform: scale(0.96);
+}
+
+#eraseBtn {
+  background: #444;
+}
+
+#modeBtn {
+  background: #111;
+  border: 2px solid #8a2be2;
+}
+
+#modeBtn.active {
+  background: #8a2be2;
+  border-color: #8a2be2;
+}
