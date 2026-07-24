@@ -20,14 +20,21 @@ Arrow keys work the same way for testing on desktop without a trackpad drag.
 
 ## Gameplay
 
-A squad of invaders marches left and right along the top of the screen
-(they never descend) and periodically drops missiles. Catch a falling
-missile anywhere on the pipe's curve and it rolls along the surface from
-the side it entered, across the fixed bottom, and launches off the
-*opposite* wall — now yours (shown in cyan instead of amber) — with an
-arc shaped by how steep the pipe was at launch. Steer it into an invader
-to make it explode. Missiles trail a bit of smoke and a fading contrail
-as they fly.
+A squad of invaders marches left and right — the cluster always bounces
+off both true screen edges no matter how many are left, since the bounce
+uses the actual surviving invaders' positions rather than the original
+grid. The first side-to-side pass doesn't drop them down; every bounce
+after that steps the whole squad down a notch, same as classic space
+invaders.
+
+Invaders periodically drop little green aliens riding skateboards as
+missiles (amber glow while still theirs, trailing a bit of smoke and a
+fading contrail). Catch one anywhere on the pipe's curve and it rolls
+along the surface from the side it entered, across the fixed bottom, and
+launches off the *opposite* wall — now yours (glowing cyan instead) —
+with an arc shaped by how steep the pipe was at launch. The pipe ranges
+from about 25° at its flattest to a near-vertical 80° at its steepest.
+Steer a redirected alien into an invader to make it explode.
 
 ## Running it
 

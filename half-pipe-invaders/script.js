@@ -30,8 +30,8 @@
   const PLAYER_WIDTH = 46;
   const PLAYER_HEIGHT = 22;
   const PIPE_HALF_WIDTH = 55;
-  const PIPE_DEPTH_MIN = 6;
-  const PIPE_DEPTH_MAX = 95;
+  const PIPE_DEPTH_MIN = 13; // ~25 degrees off horizontal at the walls, even fully "flattened"
+  const PIPE_DEPTH_MAX = 150; // ~80 degrees, a near-vertical wall at full steepness
   const GROUND_MARGIN = 34;
   const SIDE_MARGIN = 12;
 
@@ -75,6 +75,7 @@
     lastX = e.clientX;
     lastY = e.clientY;
     canvas.setPointerCapture(e.pointerId);
+    e.preventDefault();
   }
 
   function onPointerMove(e) {
@@ -87,6 +88,7 @@
     const b = bounds();
     player.x = clamp(player.x + dx, b.min, b.max);
     player.depth = clamp(player.depth - dy, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
+    e.preventDefault();
   }
 
   function onPointerUp(e) {
@@ -100,6 +102,8 @@
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
   // Keyboard fallback for desktop testing without a touch/drag input.
   const keys = new Set();
@@ -127,21 +131,46 @@
   const INVADER_SPEED = 55; // px/sec
   const INVADER_COLOR = '#ff4d8d';
   const INVADER_TOP = 78;
+  const DESCEND_STEP = 28; // px dropped per bounce, after the first
   const EXPLODE_DURATION = 0.4;
   const MAX_ENEMY_MISSILES = 3;
 
   let invaders = [];
-  const formation = { x: 0, dir: 1 };
+  const formation = { x: 0, dir: 1, dropOffset: 0, bounceCount: 0 };
 
   function formationWidth() {
     return (INVADER_COLS - 1) * INVADER_SPACING_X;
   }
 
+  // How far the cluster is still allowed to drop before its lowest row would
+  // crowd the pipe's tallest possible reach.
+  function maxDescend() {
+    const { bottomY } = pipeGeometry();
+    const lowestRowY = INVADER_TOP + (INVADER_ROWS - 1) * INVADER_SPACING_Y;
+    return Math.max(0, bottomY - PIPE_DEPTH_MAX - lowestRowY - 60);
+  }
+
+  // Bounding box of only the invaders still alive, so the bounce edges track
+  // the actual remaining cluster instead of the original full grid — a
+  // narrowed cluster (edge columns destroyed) still travels all the way to
+  // both screen edges instead of stopping short.
+  function aliveBoundsX() {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const inv of invaders) {
+      if (!inv.alive) continue;
+      const pos = invaderPos(inv);
+      if (pos.x - INVADER_W / 2 < min) min = pos.x - INVADER_W / 2;
+      if (pos.x + INVADER_W / 2 > max) max = pos.x + INVADER_W / 2;
+    }
+    return min <= max ? { min, max } : null;
+  }
+
   function clampFormation() {
-    const w = formationWidth();
-    const min = SIDE_MARGIN + INVADER_W / 2;
-    const max = Math.max(min, cssWidth - SIDE_MARGIN - INVADER_W / 2 - w);
-    formation.x = clamp(formation.x, min, max);
+    const b = aliveBoundsX();
+    if (!b) return;
+    if (b.min < SIDE_MARGIN) formation.x += SIDE_MARGIN - b.min;
+    else if (b.max > cssWidth - SIDE_MARGIN) formation.x -= b.max - (cssWidth - SIDE_MARGIN);
   }
 
   function initInvaders() {
@@ -160,12 +189,14 @@
     }
     formation.x = (cssWidth - formationWidth()) / 2;
     formation.dir = 1;
+    formation.dropOffset = 0;
+    formation.bounceCount = 0;
   }
 
   function invaderPos(inv) {
     return {
       x: formation.x + inv.col * INVADER_SPACING_X,
-      y: INVADER_TOP + inv.row * INVADER_SPACING_Y,
+      y: INVADER_TOP + formation.dropOffset + inv.row * INVADER_SPACING_Y,
     };
   }
 
@@ -173,17 +204,28 @@
     return missiles.reduce((n, m) => n + (!m.dead && m.owner === 'enemy' ? 1 : 0), 0);
   }
 
+  // The first time the cluster reaches an edge just reverses it (that's
+  // "gone side to side once"); every bounce after that also steps it down.
+  function bounceFormation() {
+    formation.dir *= -1;
+    formation.bounceCount += 1;
+    if (formation.bounceCount > 1) {
+      formation.dropOffset = Math.min(formation.dropOffset + DESCEND_STEP, maxDescend());
+    }
+  }
+
   function updateInvaders(dt) {
-    const w = formationWidth();
     formation.x += formation.dir * INVADER_SPEED * dt;
-    const leftEdge = formation.x - INVADER_W / 2;
-    const rightEdge = formation.x + w + INVADER_W / 2;
-    if (leftEdge < SIDE_MARGIN) {
-      formation.x = SIDE_MARGIN + INVADER_W / 2;
-      formation.dir = 1;
-    } else if (rightEdge > cssWidth - SIDE_MARGIN) {
-      formation.x = cssWidth - SIDE_MARGIN - INVADER_W / 2 - w;
-      formation.dir = -1;
+
+    const b = aliveBoundsX();
+    if (b) {
+      if (formation.dir < 0 && b.min < SIDE_MARGIN) {
+        formation.x += SIDE_MARGIN - b.min;
+        bounceFormation();
+      } else if (formation.dir > 0 && b.max > cssWidth - SIDE_MARGIN) {
+        formation.x -= b.max - (cssWidth - SIDE_MARGIN);
+        bounceFormation();
+      }
     }
 
     for (const inv of invaders) {
@@ -521,16 +563,29 @@
     }
   }
 
-  // --- Missile rendering ---------------------------------------------------------
+  // --- Missile rendering: a little green alien riding a skateboard -------------
+
+  function missileFacing(m) {
+    if (m.trail.length >= 2) {
+      const a = m.trail[m.trail.length - 2];
+      const b = m.trail[m.trail.length - 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001) return Math.atan2(dy, dx);
+    }
+    if (m.state === 'flying') return Math.atan2(m.vy, m.vx);
+    return 0;
+  }
 
   function drawMissiles() {
     for (const m of missiles) {
-      const color = m.owner === 'player' ? '0, 229, 255' : '255, 183, 3';
+      const glow = m.owner === 'player' ? '0, 229, 255' : '255, 183, 3';
+      const deckColor = m.owner === 'player' ? '#00e5ff' : '#ffb703';
 
       for (let i = 0; i < m.trail.length; i++) {
         const p = m.trail[i];
         const alpha = ((i + 1) / m.trail.length) * 0.5;
-        ctx.fillStyle = `rgba(${color}, ${alpha})`;
+        ctx.fillStyle = `rgba(${glow}, ${alpha})`;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 2.4 * ((i + 1) / m.trail.length), 0, Math.PI * 2);
         ctx.fill();
@@ -538,15 +593,35 @@
 
       ctx.save();
       ctx.translate(m.x, m.y);
-      if (m.state === 'flying') {
-        ctx.rotate(Math.atan2(m.vy, m.vx));
-      }
-      ctx.shadowColor = `rgb(${color})`;
-      ctx.shadowBlur = 9;
-      ctx.fillStyle = m.owner === 'player' ? '#bff6ff' : '#ffe08a';
+      ctx.rotate(missileFacing(m));
+      ctx.shadowColor = `rgb(${glow})`;
+
+      // skateboard: deck + two wheels
+      ctx.shadowBlur = 7;
+      ctx.fillStyle = deckColor;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 7, 2.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 3.4, 7, 1.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#161616';
+      ctx.beginPath();
+      ctx.arc(-4.4, 5, 1.2, 0, Math.PI * 2);
+      ctx.arc(4.4, 5, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // alien rider: green head/body with big dark eyes
+      ctx.shadowBlur = 6;
+      ctx.fillStyle = '#5cfa7d';
+      ctx.beginPath();
+      ctx.ellipse(0, -0.5, 4.6, 5.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#0a2b12';
+      ctx.beginPath();
+      ctx.ellipse(-1.9, -1.6, 1.3, 1.8, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(1.9, -1.6, 1.3, 1.8, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.restore();
     }
   }
