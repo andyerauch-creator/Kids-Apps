@@ -1,7 +1,6 @@
 (() => {
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
-  const hint = document.getElementById('hint');
 
   let cssWidth = 0;
   let cssHeight = 0;
@@ -15,6 +14,15 @@
     canvas.height = Math.round(cssHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     player.x = clamp(player.x, bounds().min, bounds().max);
+    clampFormation();
+  }
+
+  function rand(min, max) {
+    return min + Math.random() * (max - min);
+  }
+
+  function clamp(v, min, max) {
+    return Math.min(max, Math.max(min, v));
   }
 
   // --- Player / half-pipe state -------------------------------------------
@@ -37,15 +45,26 @@
     return { min: half, max: Math.max(half, cssWidth - half) };
   }
 
-  function clamp(v, min, max) {
-    return Math.min(max, Math.max(min, v));
+  // The bottom-center of the pipe is anchored just above the ship; only the
+  // side walls move as depth changes. Shared by physics and rendering so the
+  // ball and the drawn curve always agree on where the surface is.
+  function pipeGeometry() {
+    const groundY = cssHeight - GROUND_MARGIN;
+    const shipTop = groundY - PLAYER_HEIGHT;
+    const bottomY = shipTop - 10;
+    return { groundY, shipTop, bottomY };
+  }
+
+  function pipeSurfaceY(s, depth) {
+    const { bottomY } = pipeGeometry();
+    return bottomY - depth * s * s;
   }
 
   // --- Drag controls --------------------------------------------------------
   // One finger/pointer drag drives both axes at once: horizontal delta slides
-  // the ship left/right, vertical delta reshapes the pipe (up = flatten,
-  // down = steepen), tracked incrementally so the ship never jumps to the
-  // touch point.
+  // the ship left/right, vertical delta reshapes the pipe (swipe up = taller/
+  // steeper, swipe down = flatter), tracked incrementally so the ship never
+  // jumps to the touch point. Pointer events cover touch, mouse, and stylus.
 
   let dragging = false;
   let lastX = 0;
@@ -67,7 +86,7 @@
 
     const b = bounds();
     player.x = clamp(player.x + dx, b.min, b.max);
-    player.depth = clamp(player.depth + dy, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
+    player.depth = clamp(player.depth - dy, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
   }
 
   function onPointerUp(e) {
@@ -93,8 +112,290 @@
     const b = bounds();
     if (keys.has('ArrowLeft')) player.x = clamp(player.x - moveSpeed * dt, b.min, b.max);
     if (keys.has('ArrowRight')) player.x = clamp(player.x + moveSpeed * dt, b.min, b.max);
-    if (keys.has('ArrowUp')) player.depth = clamp(player.depth - depthSpeed * dt, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
-    if (keys.has('ArrowDown')) player.depth = clamp(player.depth + depthSpeed * dt, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
+    if (keys.has('ArrowUp')) player.depth = clamp(player.depth + depthSpeed * dt, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
+    if (keys.has('ArrowDown')) player.depth = clamp(player.depth - depthSpeed * dt, PIPE_DEPTH_MIN, PIPE_DEPTH_MAX);
+  }
+
+  // --- Invaders --------------------------------------------------------------
+
+  const INVADER_COLS = 4;
+  const INVADER_ROWS = 2;
+  const INVADER_SPACING_X = 58;
+  const INVADER_SPACING_Y = 42;
+  const INVADER_W = 30;
+  const INVADER_H = 20;
+  const INVADER_SPEED = 55; // px/sec
+  const INVADER_COLOR = '#ff4d8d';
+  const INVADER_TOP = 78;
+  const EXPLODE_DURATION = 0.4;
+  const MAX_ENEMY_MISSILES = 3;
+
+  let invaders = [];
+  const formation = { x: 0, dir: 1 };
+
+  function formationWidth() {
+    return (INVADER_COLS - 1) * INVADER_SPACING_X;
+  }
+
+  function clampFormation() {
+    const w = formationWidth();
+    const min = SIDE_MARGIN + INVADER_W / 2;
+    const max = Math.max(min, cssWidth - SIDE_MARGIN - INVADER_W / 2 - w);
+    formation.x = clamp(formation.x, min, max);
+  }
+
+  function initInvaders() {
+    invaders = [];
+    for (let row = 0; row < INVADER_ROWS; row++) {
+      for (let col = 0; col < INVADER_COLS; col++) {
+        invaders.push({
+          col,
+          row,
+          alive: true,
+          exploding: false,
+          explodeT: 0,
+          fireCooldown: rand(1.2, 3.2),
+        });
+      }
+    }
+    formation.x = (cssWidth - formationWidth()) / 2;
+    formation.dir = 1;
+  }
+
+  function invaderPos(inv) {
+    return {
+      x: formation.x + inv.col * INVADER_SPACING_X,
+      y: INVADER_TOP + inv.row * INVADER_SPACING_Y,
+    };
+  }
+
+  function countActiveEnemyMissiles() {
+    return missiles.reduce((n, m) => n + (!m.dead && m.owner === 'enemy' ? 1 : 0), 0);
+  }
+
+  function updateInvaders(dt) {
+    const w = formationWidth();
+    formation.x += formation.dir * INVADER_SPEED * dt;
+    const leftEdge = formation.x - INVADER_W / 2;
+    const rightEdge = formation.x + w + INVADER_W / 2;
+    if (leftEdge < SIDE_MARGIN) {
+      formation.x = SIDE_MARGIN + INVADER_W / 2;
+      formation.dir = 1;
+    } else if (rightEdge > cssWidth - SIDE_MARGIN) {
+      formation.x = cssWidth - SIDE_MARGIN - INVADER_W / 2 - w;
+      formation.dir = -1;
+    }
+
+    for (const inv of invaders) {
+      if (!inv.alive) continue;
+      if (inv.exploding) {
+        inv.explodeT += dt;
+        if (inv.explodeT >= EXPLODE_DURATION) inv.alive = false;
+        continue;
+      }
+      inv.fireCooldown -= dt;
+      if (inv.fireCooldown <= 0) {
+        if (countActiveEnemyMissiles() < MAX_ENEMY_MISSILES) {
+          spawnEnemyMissile(inv);
+          inv.fireCooldown = rand(1.4, 3.2);
+        } else {
+          inv.fireCooldown = rand(0.3, 0.6);
+        }
+      }
+    }
+  }
+
+  function killInvader(inv) {
+    const pos = invaderPos(inv);
+    inv.exploding = true;
+    inv.explodeT = 0;
+    spawnExplosion(pos.x, pos.y);
+  }
+
+  // --- Missiles ----------------------------------------------------------------
+  // Enemy missiles fall straight down. Touching the half-pipe curve catches
+  // them onto the rail; they roll from the entry side, across the fixed
+  // bottom, and launch off the *opposite* wall back upward as player-owned
+  // missiles that can pop an invader on contact.
+
+  const GRAVITY = 180; // px/sec^2
+  const ENEMY_FALL_SPEED = 110;
+  const LAUNCH_SPEED = 480;
+  const RAIL_TRANSIT_TIME = 0.6; // seconds for a full end-to-end traverse
+
+  let missiles = [];
+
+  function spawnEnemyMissile(inv) {
+    const pos = invaderPos(inv);
+    missiles.push({
+      x: pos.x,
+      y: pos.y + INVADER_H / 2,
+      vx: 0,
+      vy: ENEMY_FALL_SPEED,
+      owner: 'enemy',
+      state: 'flying',
+      trail: [],
+      smokeTimer: 0,
+      dead: false,
+    });
+  }
+
+  function easeInOutSine(p) {
+    return -(Math.cos(Math.PI * p) - 1) / 2;
+  }
+
+  function pushTrail(m) {
+    m.trail.push({ x: m.x, y: m.y });
+    if (m.trail.length > 8) m.trail.shift();
+  }
+
+  function updateMissiles(dt) {
+    for (const m of missiles) {
+      if (m.dead) continue;
+
+      if (m.state === 'flying') {
+        m.vy += GRAVITY * dt;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        pushTrail(m);
+
+        m.smokeTimer -= dt;
+        if (m.smokeTimer <= 0) {
+          spawnSmoke(m.x, m.y);
+          m.smokeTimer = 0.05;
+        }
+
+        if (m.vy > 0) {
+          const s = (m.x - player.x) / PIPE_HALF_WIDTH;
+          if (Math.abs(s) <= 1) {
+            const curveY = pipeSurfaceY(s, player.depth);
+            if (m.y >= curveY) {
+              const entryS = clamp(s, -1, 1);
+              const target = entryS >= 0 ? -1 : 1;
+              const dist = Math.abs(target - entryS);
+              m.state = 'onRail';
+              m.railEntryS = entryS;
+              m.railTarget = target;
+              m.railProgress = 0;
+              m.railDuration = Math.max(0.18, RAIL_TRANSIT_TIME * (dist / 2));
+              continue;
+            }
+          }
+          if (m.y > cssHeight + 40) m.dead = true;
+        } else if (m.owner === 'player') {
+          for (const inv of invaders) {
+            if (!inv.alive || inv.exploding) continue;
+            const pos = invaderPos(inv);
+            if (Math.abs(m.x - pos.x) < INVADER_W * 0.55 && Math.abs(m.y - pos.y) < INVADER_H * 0.65) {
+              killInvader(inv);
+              m.dead = true;
+              break;
+            }
+          }
+        }
+
+        if (m.x < -40 || m.x > cssWidth + 40 || m.y < -60) m.dead = true;
+      } else if (m.state === 'onRail') {
+        m.railProgress += dt / m.railDuration;
+        if (m.railProgress >= 1) {
+          const dirSign = m.railTarget;
+          const depth = player.depth;
+          const rawVx = PIPE_HALF_WIDTH * dirSign;
+          const rawVy = -2 * depth;
+          const mag = Math.hypot(rawVx, rawVy) || 1;
+          m.vx = (LAUNCH_SPEED * rawVx) / mag;
+          m.vy = (LAUNCH_SPEED * rawVy) / mag;
+          m.x = player.x + PIPE_HALF_WIDTH * dirSign;
+          m.y = pipeSurfaceY(dirSign, depth);
+          m.state = 'flying';
+          m.owner = 'player';
+          pushTrail(m);
+        } else {
+          const eased = easeInOutSine(m.railProgress);
+          const s = m.railEntryS + (m.railTarget - m.railEntryS) * eased;
+          m.x = player.x + PIPE_HALF_WIDTH * s;
+          m.y = pipeSurfaceY(s, player.depth);
+          pushTrail(m);
+        }
+      }
+    }
+
+    missiles = missiles.filter((m) => !m.dead);
+  }
+
+  // --- Particles: smoke contrail + explosion sparks ---------------------------
+
+  let particles = [];
+
+  function spawnSmoke(x, y) {
+    particles.push({
+      type: 'smoke',
+      x: x + rand(-2, 2),
+      y: y + rand(-2, 2),
+      vx: rand(-6, 6),
+      vy: rand(-16, -4),
+      life: 0,
+      maxLife: rand(0.4, 0.65),
+      size: rand(3, 5.5),
+    });
+  }
+
+  function spawnExplosion(x, y) {
+    const count = 16;
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + rand(-0.2, 0.2);
+      const speed = rand(70, 220);
+      particles.push({
+        type: 'spark',
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: rand(0.3, 0.55),
+        size: rand(2, 3.5),
+      });
+    }
+    particles.push({ type: 'flash', x, y, life: 0, maxLife: 0.18, size: 4 });
+  }
+
+  function updateParticles(dt) {
+    for (const p of particles) {
+      p.life += dt;
+      if (p.type !== 'flash') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.type === 'spark') p.vx *= 0.94;
+      }
+    }
+    particles = particles.filter((p) => p.life < p.maxLife);
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      const t = p.life / p.maxLife;
+      const alpha = 1 - t;
+      ctx.save();
+      if (p.type === 'smoke') {
+        ctx.fillStyle = `rgba(190, 198, 210, ${alpha * 0.45})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (1 + t * 1.6), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'spark') {
+        ctx.fillStyle = `rgba(255, 140, 180, ${alpha})`;
+        ctx.shadowColor = INVADER_COLOR;
+        ctx.shadowBlur = 6;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.type === 'flash') {
+        ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (2.5 - t * 1.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // --- Starfield background --------------------------------------------------
@@ -123,12 +424,12 @@
   // --- Ship + half-pipe rendering --------------------------------------------
 
   function drawGround() {
-    const groundY = cssHeight - GROUND_MARGIN + PLAYER_HEIGHT / 2 + 6;
+    const { groundY } = pipeGeometry();
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, groundY);
-    ctx.lineTo(cssWidth, groundY);
+    ctx.moveTo(0, groundY + PLAYER_HEIGHT / 2 + 6);
+    ctx.lineTo(cssWidth, groundY + PLAYER_HEIGHT / 2 + 6);
     ctx.stroke();
   }
 
@@ -150,11 +451,10 @@
     ctx.restore();
   }
 
-  function drawHalfPipe(cx, groundY, depth) {
+  function drawHalfPipe(cx, depth) {
     // The bottom-center point stays anchored just above the ship; only the
     // two side walls rise (steeper) or drop (flatter) with depth.
-    const shipTop = groundY - PLAYER_HEIGHT;
-    const bottomY = shipTop - 10;
+    const { bottomY } = pipeGeometry();
     const half = PIPE_HALF_WIDTH;
     const sideY = bottomY - depth;
     const controlY = bottomY + depth;
@@ -182,6 +482,75 @@
     ctx.stroke();
   }
 
+  // --- Invader rendering --------------------------------------------------------
+
+  function drawInvader(x, y) {
+    const w = INVADER_W;
+    const h = INVADER_H;
+    ctx.save();
+    ctx.shadowColor = INVADER_COLOR;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = INVADER_COLOR;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y);
+    ctx.lineTo(x - w / 2, y - h * 0.25);
+    ctx.lineTo(x - w * 0.22, y - h * 0.5);
+    ctx.lineTo(x + w * 0.22, y - h * 0.5);
+    ctx.lineTo(x + w / 2, y - h * 0.25);
+    ctx.lineTo(x + w / 2, y);
+    ctx.lineTo(x + w * 0.32, y + h * 0.22);
+    ctx.lineTo(x + w * 0.14, y);
+    ctx.lineTo(x - w * 0.14, y);
+    ctx.lineTo(x - w * 0.32, y + h * 0.22);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#05050c';
+    ctx.beginPath();
+    ctx.arc(x - w * 0.14, y - h * 0.22, 2.2, 0, Math.PI * 2);
+    ctx.arc(x + w * 0.14, y - h * 0.22, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawInvaders() {
+    for (const inv of invaders) {
+      if (!inv.alive || inv.exploding) continue;
+      const pos = invaderPos(inv);
+      drawInvader(pos.x, pos.y);
+    }
+  }
+
+  // --- Missile rendering ---------------------------------------------------------
+
+  function drawMissiles() {
+    for (const m of missiles) {
+      const color = m.owner === 'player' ? '0, 229, 255' : '255, 183, 3';
+
+      for (let i = 0; i < m.trail.length; i++) {
+        const p = m.trail[i];
+        const alpha = ((i + 1) / m.trail.length) * 0.5;
+        ctx.fillStyle = `rgba(${color}, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.4 * ((i + 1) / m.trail.length), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(m.x, m.y);
+      if (m.state === 'flying') {
+        ctx.rotate(Math.atan2(m.vy, m.vx));
+      }
+      ctx.shadowColor = `rgb(${color})`;
+      ctx.shadowBlur = 9;
+      ctx.fillStyle = m.owner === 'player' ? '#bff6ff' : '#ffe08a';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   // --- Main loop --------------------------------------------------------------
 
   let lastTime = 0;
@@ -192,12 +561,19 @@
     lastTime = t;
 
     applyKeyboard(dt);
+    updateInvaders(dt);
+    updateMissiles(dt);
+    updateParticles(dt);
+
     drawBackground(t);
     drawGround();
+    drawInvaders();
 
-    const groundY = cssHeight - GROUND_MARGIN;
+    const { groundY } = pipeGeometry();
     drawShip(player.x, groundY);
-    drawHalfPipe(player.x, groundY, player.depth);
+    drawHalfPipe(player.x, player.depth);
+    drawMissiles();
+    drawParticles();
 
     requestAnimationFrame(frame);
   }
@@ -206,5 +582,6 @@
 
   resize();
   player.x = cssWidth / 2;
+  initInvaders();
   requestAnimationFrame(frame);
 })();
