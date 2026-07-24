@@ -151,10 +151,13 @@
   }
 
   function drawHalfPipe(cx, groundY, depth) {
+    // The bottom-center point stays anchored just above the ship; only the
+    // two side walls rise (steeper) or drop (flatter) with depth.
     const shipTop = groundY - PLAYER_HEIGHT;
-    const topY = shipTop - 10;
+    const bottomY = shipTop - 10;
     const half = PIPE_HALF_WIDTH;
-    const controlY = topY + depth * 2;
+    const sideY = bottomY - depth;
+    const controlY = bottomY + depth;
 
     ctx.save();
     ctx.lineCap = 'round';
@@ -163,8 +166,8 @@
     ctx.strokeStyle = '#00e5ff';
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.moveTo(cx - half, topY);
-    ctx.quadraticCurveTo(cx, controlY, cx + half, topY);
+    ctx.moveTo(cx - half, sideY);
+    ctx.quadraticCurveTo(cx, controlY, cx + half, sideY);
     ctx.stroke();
     ctx.restore();
 
@@ -172,10 +175,10 @@
     ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(cx - half, topY);
-    ctx.lineTo(cx - half, topY + 8);
-    ctx.moveTo(cx + half, topY);
-    ctx.lineTo(cx + half, topY + 8);
+    ctx.moveTo(cx - half, sideY);
+    ctx.lineTo(cx - half, sideY + 8);
+    ctx.moveTo(cx + half, sideY);
+    ctx.lineTo(cx + half, sideY + 8);
     ctx.stroke();
   }
 
